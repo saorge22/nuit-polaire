@@ -205,7 +205,7 @@ function baseMap(f) {
 /** Position d'un point de la base sur le plan, en pourcentage. */
 export const mapPos = (x, y, f = 0) => { const b = baseMap(f), [p, q] = b.pos(x, y); return [p / b.W * 100, q / b.H * 100]; };
 /** Plan complet, ou mini-carte (mini : sans les noms, avec de plus gros repères). */
-export function drawMap(cv, { me, color, marks = [], quests = [], counts, mini, floor = 0 }) {
+export function drawMap(cv, { me, color, marks = [], counts, mini, floor = 0 }) {
   const b = baseMap(floor), s = mini ? .42 : 1, z = mini ? 2.3 : 1, c = cv.getContext('2d'), w = Math.round(b.W * s), h = Math.round(b.H * s), here = (p) => M.floorOf(p.x, p.y) === floor;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   c.setTransform(s, 0, 0, s, 0, 0); c.clearRect(0, 0, b.W, b.H); c.drawImage(b.cv, 0, 0); c.textAlign = 'center';
@@ -217,7 +217,6 @@ export function drawMap(cv, { me, color, marks = [], quests = [], counts, mini, 
     c.font = '700 15px "Trebuchet MS", sans-serif'; c.lineWidth = 4; c.strokeStyle = '#0c1a2bcc'; c.strokeText(n, p, q + (counts ? -6 : 5)); c.fillStyle = '#f4f9ff'; c.fillText(n, p, q + (counts ? -6 : 5));
     for (let i = 0; i < k; i++) { c.fillStyle = '#ffe36b'; c.beginPath(); c.arc(p + (i % 6 - (Math.min(k, 6) - 1) / 2) * 13, q + 9 + (i / 6 | 0) * 13, 5, 0, 7); c.fill(); }
   }
-  for (const q of quests) { const [x, y] = b.pos(q.x, q.y); c.lineWidth = 2 * z; if (q.zone) { const r = q.zone * (b.pos(1, 0)[0] - b.pos(0, 0)[0]) * 1.41; c.fillStyle = '#b45cff55'; c.strokeStyle = '#e0c0ff'; c.beginPath(); c.ellipse(x, y, r, r / 2, 0, 0, 7); c.fill(); c.stroke(); } else { c.fillStyle = '#8a35e0'; c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, 9 * z, 0, 7); c.fill(); c.stroke(); } c.fillStyle = '#fff'; c.font = `900 ${14 * z}px sans-serif`; c.fillText(q.s, x, y + 5 * z); }
   for (const m of marks) { const q = m.at || M.stations[m.id]; if (!here(q)) continue; const [x, y] = b.pos(q.x, q.y); c.fillStyle = m.red ? '#ff5246' : '#ffe046'; c.strokeStyle = '#10202f'; c.lineWidth = 2 * z; c.beginPath(); c.arc(x, y, 9 * z, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#10202f'; c.font = `700 ${13 * z}px sans-serif`; c.fillText('!', x, y + 5 * z); }
   if (me && here(me)) { const [x, y] = b.pos(me.x, me.y); c.fillStyle = COLORS[color][1]; c.strokeStyle = '#fff'; c.lineWidth = 3 * z; c.beginPath(); c.arc(x, y, 8 * z, 0, 7); c.fill(); c.stroke(); }
   if (mini && M.floors.length > 1) { c.font = '700 34px "Trebuchet MS", sans-serif'; c.textAlign = 'left'; c.fillStyle = '#dbe8f4'; c.fillText(M.floors[floor].name, 18, b.H - 32); }

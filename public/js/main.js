@@ -31,7 +31,7 @@ const doors = () => Object.fromEntries((G?.doors || []).map((d) => [d, 1]));
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toast.id); toast.id = setTimeout(() => $('toast').classList.remove('show'), 2800); }
 
 Q.init({ saved: store.get('quests'), onSave: (s) => { store.set('quests', s); questList(); }, onEvent: (k, q) => {
-  if (k === 'line') sfx.note(Math.floor(Math.random() * 8)); else if (k === 'far') toast('Approche-toi pour lui parler'); else if (k === 'left') toast('Tu es parti trop loin : reviens lui parler');
+  if (k === 'line') sfx.note(Math.floor(Math.random() * 8)); else if (k === 'left') toast('Tu es parti trop loin : reviens lui parler');
   else { sfx.done(); toast(k === 'start' ? 'Nouvelle quête : ' + q.name : k === 'end' ? `Quête terminée : ${q.name} (${Q.finished()}/${Q.QUESTS.length})` : 'Suite : ' + q.steps[Q.state(q)].go); }
   store.set('met', JSON.stringify([...life.met]));
 } });
@@ -201,7 +201,7 @@ function hud(force) {
   $('bMic').textContent = !voice.mic ? 'Pas de micro' : voice.muted ? 'Micro coupé' : 'Micro ouvert'; $('bMic').className = !voice.mic || voice.muted ? 'off' : voice.myLevel > .06 ? 'talk' : ''; show('bMap', play || G.phase === 'lobby');
   $('acts').style.right = $('top').style.right = G.phase === 'lobby' && !$('lobby').classList.contains('min') && innerWidth > 760 ? '362px' : ''; if (G.phase === 'lobby' && $('lobby').classList.contains('min')) $('top').style.right = '146px'; show('bGhost', dead && !['lobby', 'end', 'meeting', 'eject'].includes(G.phase));
   document.querySelectorAll('[data-n]').forEach((c) => c.classList.toggle('talk', voice.talking(+c.dataset.n)));
-  show('mini', play); if (play) drawMap($('mini').firstElementChild, { me, color: P(G.you)?.color ?? 0, marks: marks(), quests: M.id === 'ganja' ? Q.mapMarks(now(), true) : [], mini: true, floor: M.floorOf(me.x, me.y) });
+  show('mini', play); if (play) drawMap($('mini').firstElementChild, { me, color: P(G.you)?.color ?? 0, marks: marks(), mini: true, floor: M.floorOf(me.x, me.y) });
   if (G.phase === 'meeting') meetingClock();
   if (force) taskList();
   else if (G.tasks.some((q) => q.wait && since() < q.wait + 1)) taskList();
@@ -247,8 +247,8 @@ function openMap(kind) {
     for (const [k, d] of Object.entries(M.sabotages)) at(d.room, 10, d.btn, { t: 'sab', k });
     for (const r in M.doors) at(r, -36, 'Fermer', { t: 'door', k: r }, 'door');
   }
-  function up() { [...tabs.children].forEach((q, i) => q.classList.toggle('main', i === fl)); drawMap(c, { me, floor: fl, color: P(G.you).color, marks: adm ? [] : G.phase === 'play' ? marks() : [], quests: !adm && !sab && M.id === 'ganja' ? Q.mapMarks(now()) : [], counts: adm ? snap.adm || {} : null }); for (const [q, f, g] of btns) { q.hidden = g !== fl; q.disabled = !!G.sab || (f.t === 'sab' && snap.sc > 0); if (f.t === 'sab') { q.dataset.l ||= q.textContent; q.textContent = q.dataset.l + (snap.sc > 0 ? ` ${snap.sc}` : ''); } } if (adm && G.sab?.k === 'radio') $('modal').querySelector('h2').textContent = M.sabotages.radio.name + ' : pas de données'; }
-  if (kind === 'plan' && M.secrets) b.append(el('p', { className: 'hint', textContent: notebook() + ' Violet : quêtes (« ? » à commencer, « ! » à suivre).' }));
+  function up() { [...tabs.children].forEach((q, i) => q.classList.toggle('main', i === fl)); drawMap(c, { me, floor: fl, color: P(G.you).color, marks: adm ? [] : G.phase === 'play' ? marks() : [], counts: adm ? snap.adm || {} : null }); for (const [q, f, g] of btns) { q.hidden = g !== fl; q.disabled = !!G.sab || (f.t === 'sab' && snap.sc > 0); if (f.t === 'sab') { q.dataset.l ||= q.textContent; q.textContent = q.dataset.l + (snap.sc > 0 ? ` ${snap.sc}` : ''); } } if (adm && G.sab?.k === 'radio') $('modal').querySelector('h2').textContent = M.sabotages.radio.name + ' : pas de données'; }
+  if (kind === 'plan' && M.secrets) b.append(el('p', { className: 'hint', textContent: notebook() }));
   up(); modal.map = up; const id = setInterval(up, 200); modal.stop = () => clearInterval(id);
 }
 function openCams() {

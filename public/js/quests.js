@@ -5,7 +5,7 @@ import { SCENES } from '/shared/maps/ganja-gens.js';
 import { life, where } from './art-ganja.js';
 
 export { QUESTS };
-export const REACH = 2; // distance en cases où le « ! » apparaît
+export const REACH = 2; // distance en cases où le « ? » ou le « ! » apparaît
 const G = MAPS.find((m) => m.id === 'ganja'), by = Object.fromEntries(G.npcs.map((n) => [n.id, n]));
 const origin = new Map(G.npcs.map((n) => [n.id, { look: n.look, lines: n.lines, x: n.x, y: n.y }]));
 const dist = (a, b, c, d) => Math.hypot(a - c, b - d);
@@ -65,7 +65,7 @@ export function next(t) {
 /** Ce que le joueur peut faire ici : { label, go, d } ou null. */
 export function action(x, y, t) {
   if (life.dlg) return { label: 'Suite', go: () => next(t), d: -1, dlg: 1 };
-  let best = null, bd = 9; for (const o of targets(t)) { const d = far(o, x, y); if (d <= (o.n ? 2.2 : REACH) && d < bd) { best = o; bd = d; } }
+  let best = null, bd = 9; for (const o of targets(t)) { const d = far(o, x, y); if (d <= REACH && d < bd) { best = o; bd = d; } }
   return best && { label: best.n ? 'Parler' : 'Regarder', go: () => begin(best, t), d: bd };
 }
 /** Clic en (x, y), coordonnées du monde dessiné ; pos(x, y) donne la place à l'écran du décor. Renvoie vrai si le clic a servi. */
@@ -73,8 +73,7 @@ export function click(px, py, iso, x, y, t, mouse) {
   if (life.dlg) { if (mouse || py < iso(x, y)[1]) { next(t); return true; } return false; }
   let best = null, bd = 34; for (const o of targets(t)) { const [a, b] = iso(o.x, o.y), top = o.n ? b - 95 : b - 48, d = Math.hypot(px - a, py - Math.max(top, Math.min(b, py))); if (d < bd) { best = o; bd = d; } }
   if (!best) return false;
-  const d = far(best, x, y); if (!best.n && d > REACH) return false; // on n'indique pas où est l'objet
-  if (d > 2.6) { say('far'); return true; }
+  if (far(best, x, y) > REACH) return false; // trop loin : on n'indique rien
   begin(best, t); return true;
 }
 
@@ -85,7 +84,7 @@ export function update(dt, t, x, y, on) {
   if (d && !on) life.dlg = null; // réunion, fenêtre… : la conversation reprendra du début
   else if (d) { if (d.n) { const [a, b] = where(d.n, t); if (dist(a, b, x, y) > 6) { life.dlg = null; say('left', d); } } if (life.dlg && t - d.at > dur(d.text)) next(t); }
   const list = on ? targets(t) : [];
-  life.marks = life.dlg || !on ? [] : list.filter((o) => o.n || far(o, x, y) <= REACH); life.items = list.filter((o) => !o.n && !(life.dlg && life.dlg.q === o.q));
+  life.marks = life.dlg || !on ? [] : list.filter((o) => far(o, x, y) <= REACH); life.items = list.filter((o) => !o.n && !(life.dlg && life.dlg.q === o.q));
   for (const n of G.npcs) {
     if (n.deg !== undefined) { // les coureurs s'arrêtent quand on a besoin d'eux
       const [a, b] = where(n, t), hold = life.dlg?.n === n || (list.some((o) => o.n === n) && dist(a, b, x, y) < 2.6), v = n.look.tour; n.off ||= 0; n.held = hold;
@@ -97,8 +96,4 @@ export function update(dt, t, x, y, on) {
       else if (e <= k) { [n.x, n.y] = n.home; n.walk = 0; } else { n.walk = a - n.x > b - n.y ? 1 : -1; n.x += (a - n.x) / e * k; n.y += (b - n.y) / e * k; }
     }
   }
-}
-/** Repères pour le plan : objets = zone où chercher, habitants = point. */
-export function mapMarks(t, mini) {
-  return targets(t).filter((o) => !mini || o.s === '!').map((o) => { if (o.n) return { x: o.x, y: o.y, s: o.s }; const k = o.q.id.length * 2.4; return { x: o.x + Math.cos(k) * 1.8, y: o.y + Math.sin(k) * 1.8, s: o.s, zone: 4 }; });
 }
