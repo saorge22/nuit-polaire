@@ -2,6 +2,14 @@
 
 Jeu multijoueur isométrique de 4 à 15 joueurs, dans l'esprit d'Among Us : des équipiers font des missions, un ou plusieurs assassins les éliminent. Vocal de proximité intégré.
 
+## Cartes
+
+L'hôte choisit la carte dans les réglages du salon :
+
+- **Base polaire** : la station dans la neige.
+- **Manoir des Ombres** : salle des supplices, prison, trois bibliothèques, alchimiste, savant fou, puis deux étages par les escaliers (`E` pour monter ou descendre). 20 mini-jeux à lui.
+- **Île Peace & Ganja** : une île en forme de logo peace and love, forêt enchantée au centre. 51 missions simples, 22 missions longues, 51 habitants à qui parler (`E`), 12 secrets à trouver. 11 quêtes scénarisées : parle à un habitant qui porte un « ? » violet, cherche le « ! », l'histoire continue.
+
 ## Essayer sur ton PC
 
 Double-clique sur `start.bat` : le jeu s'ouvre sur http://localhost:3020. Crée une partie et ajoute des bots pour jouer seul.
@@ -23,29 +31,35 @@ Double-clique sur `start.bat` : le jeu s'ouvre sur http://localhost:3020. Crée 
 
 Les voix passent directement entre joueurs (WebRTC). Sur certains réseaux fermés (4G, entreprise), deux joueurs peuvent ne pas s'entendre. Un serveur TURN règle ce cas : renseigne `TURN_URL`, `TURN_USER` et `TURN_PASS` dans les variables d'environnement de Render.
 
-- En jeu : on entend jusqu'à 7 cases, de moins en moins fort ; un mur étouffe la voix.
-- En réunion : tous les vivants s'entendent. Les fantômes entendent tout le monde, les vivants n'entendent jamais les fantômes.
+- En jeu et dans le salon : on n'entend que les joueurs qu'on voit, très faiblement de loin et à 100 % côte à côte. Rien à travers les murs ni les conduits. Une panne de courant ne change pas la portée de la voix. Portée : `HEAR` et `HEAR_FULL` dans `shared/rules.js`.
+- En réunion : tous les vivants s'entendent. Les fantômes entendent aussi les autres, les vivants n'entendent jamais les fantômes.
 
 ## Règles
 
 - **Équipiers** : gagnent en finissant toutes les missions ou en éjectant tous les assassins.
-- **Assassins** : gagnent quand ils sont aussi nombreux que les équipiers, ou si une crise (chaudière, ventilation) n'est pas réparée en 30 s. Ils ont les conduits, les sabotages, les portes et de fausses missions.
-- **Réunion** : corps signalé ou bouton du réfectoire (bloqué pendant un sabotage). Discussion, puis vote. Égalité ou majorité de « passer » : personne ne sort.
+- **Assassins** : gagnent quand ils sont aussi nombreux que les équipiers, ou si une crise (chaudière ou gaz) n'est pas réparée en 30 s. Ils ont les conduits, les sabotages, les portes et de fausses missions.
+- **Réunion** : corps signalé ou bouton d'urgence (réfectoire ou grand couloir) (bloqué pendant un sabotage). Discussion, puis vote. Égalité ou majorité de « passer » : personne ne sort.
 - **Fantômes** : traversent les murs, finissent leurs missions ; un assassin mort peut encore saboter.
 - 1 assassin jusqu'à 6 joueurs, 2 au maximum à 7 ou 8, 3 à partir de 9. L'hôte change les réglages dans le salon.
 
-Commandes : ZQSD ou flèches, `E` utiliser, `R` signaler, `F` tuer, `V` conduit, `C` saboter, `M` plan, `B` micro. Sur téléphone : glisser le doigt.
+Commandes : ZQSD ou flèches, `E` utiliser, `R` signaler, `F` tuer, `V` conduit, `C` saboter, `M` plan, `B` micro, `J` quêtes, `F` valider une quête. Sur téléphone : glisser le doigt.
 
 ## Modifier le jeu
 
 | Fichier | Contenu |
 |---|---|
-| `shared/rules.js` | Réglages, couleurs, missions, sabotages |
-| `shared/map.js` | Salles, couloirs, portes, conduits, meubles |
+| `shared/rules.js` | Réglages, couleurs, équilibrage |
+| `shared/maps/base.js`, `shared/maps/manoir.js`, `shared/maps/ganja.js` | Une carte par fichier : salles, portes, conduits, meubles, missions, sabotages |
+| `shared/maps/ganja-gens.js` | Habitants de l'île, dialogues, secrets |
+| `shared/maps/ganja-quetes.js` | Les 11 quêtes scénarisées : dialogues, objets, ce qui change à la fin |
+| `public/js/quests.js` | Moteur des quêtes |
+| `shared/maps/ganja-missions.js` | Les 73 missions de l'île |
+| `shared/map.js` | Moteur commun aux cartes |
 | `server/game.js` | Règles et déroulement |
 | `server/bot.js` | Bots |
-| `public/js/render.js` | Dessin isométrique |
-| `public/js/tasks.js` | Mini-jeux |
+| `public/js/render.js` | Affichage isométrique |
+| `public/js/art-base.js`, `public/js/art-manoir.js`, `public/js/art-ganja.js` | Décors de chaque carte |
+| `public/js/tasks.js`, `public/js/tasks-manoir.js`, `public/js/tasks-ganja.js` | Mini-jeux |
 | `public/js/voice.js` | Vocal |
 
 Tests : `npm test`.

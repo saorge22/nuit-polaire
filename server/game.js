@@ -1,7 +1,7 @@
 // Une partie : le serveur décide de tout (rôles, meurtres, votes) et n'envoie à chacun que ce qu'il peut voir.
 import { randomInt } from 'node:crypto';
-import { STATIONS, REACH, VENTS, DOORS, CAMERAS, CAM_R, free, sight, seat, roomAt } from '../shared/map.js';
-import { OPTIONS, defaults, cleanOption, maxAssassins, COLORS, TASKS, VISUAL, MIN_TIME, SABOTAGES, SPEED, VISION, KILL_DIST, HEAR,
+import { MAPS, CAM_R } from '../shared/map.js';
+import { OPTIONS, defaults, cleanOption, maxAssassins, COLORS, VISUAL, MIN_TIME, SPEED, VISION, LIGHTS_OUT, KILL_DIST, HEAR, HEAR_FULL,
   FIRST_KILL_CD, SAB_CD, CRISIS, DOOR_TIME, SAMPLE_WAIT, MIN_PLAYERS, MAX_PLAYERS } from '../shared/rules.js';
 import { botTick, botMeeting } from './bot.js';
 
@@ -18,6 +18,7 @@ export class Game {
   }
 
   // ── Joueurs ──
+  get map() { return MAPS[this.opt.map]; }
   get humans() { return this.players.filter((p) => !p.bot && p.on); }
   get active() { return this.players.filter((p) => !p.spec && !p.gone); }
   living(role) { return this.active.filter((p) => p.alive && (role === undefined || p.killer === role)); }
@@ -35,7 +36,7 @@ export class Game {
     const used = new Set(this.players.map((p) => p.color));
     const free = COLORS.map((_, i) => i).filter((i) => !used.has(i));
     const p = { id: user.id, name: user.name, bot: !!user.bot, n: this.nextN++, color: free[randomInt(free.length)], on: true, dir: 1, voice: 0, mic: false };
-    [p.x, p.y] = seat(p.n % 12, 12);
+    [p.x, p.y] = this.map.seat(p.n % 12, 12);
     this.reset(p);
     if (this.phase !== 'lobby') { p.spec = true; p.alive = false; }
     this.players.push(p); this.dirty = true;
@@ -61,8 +62,8 @@ export class Game {
     all.forEach((p) => this.reset(p));
     const killers = pick(all, Math.min(this.opt.assassins, maxAssassins(all.length)));
     killers.forEach((p) => { p.killer = true; });
-    const ids = (type) => Object.keys(TASKS).filter((k) => TASKS[k].type === type);
-    const make = (id) => ({ id, step: 0, wait: 0, steps: TASKS[id].steps(pick) });
+    const ids = (type) => Object.keys(this.map.tasks).filter((k) => this.map.tasks[k].type === type);
+    const make = (id) => ({ id, step: 0, wait: 0, steps: this.map.tasks[id].steps(pick) });
     const common = pick(ids('common'), this.opt.common).map(make);
     for (const p of all) {
       p.tasks = [...common.map((t) => ({ ...t })), ...pick(ids('long'), this.opt.long).map(make), ...pick(ids('short'), this.opt.short).map(make)];
@@ -75,7 +76,7 @@ export class Game {
   }
   gather() {
     const a = this.active;
-    a.forEach((p, i) => { [p.x, p.y] = seat(i, a.length); p.vent = null; p.hold = p.vis = p.view = p.opened = null; p.tp = (p.tp || 0) + 1; p.moveAt = this.t; p.ai = {}; });
+    a.forEach((p, i) => { [p.x, p.y] = this.map.seat(i, a.length); p.vent = null; p.hold = p.vis = p.view = p.opened = null; p.tp = (p.tp || 0) + 1; p.moveAt = this.t; p.ai = {}; });
   }
   go(phase, secs) { this.phase = phase; this.until = secs ? this.t + secs : 0; this.dirty = true; }
   bar() {
@@ -107,7 +108,7 @@ export class Game {
   meet(p, body) {
     this.players.forEach((q) => { q.known = q.spec ? false : !q.alive; q.vote = null; });
     this.bodies = []; this.doors = {};
-    if (this.sab && SABOTAGES[this.sab.k].crisis) this.fixed();
+    if (this.sab && this.map.sabotages[this.sab.k].crisis) this.fixed();
     this.gather();
     this.shownBar = this.bar();
     const t = this.t + 4;
@@ -144,14 +145,14 @@ export class Game {
   // ── Sabotages ──
   sabotage(k) {
     if (this.sab || this.sabCd > 0) return 'Sabotage en recharge';
-    const d = SABOTAGES[k];
+    const d = this.map.sabotages[k];
     this.sab = { k, endAt: d.crisis ? this.t + CRISIS : 0, done: {} };
     if (k === 'air') this.sab.code = String(randomInt(10000, 100000));
     if (k === 'lumiere') { this.sab.sw = Array.from({ length: 5 }, () => randomInt(2)); this.sab.sw[randomInt(5)] = 0; }
     this.dirty = true;
   }
   fixed() { this.sab = null; this.sabCd = SAB_CD; this.players.forEach((p) => { p.hold = null; }); this.dirty = true; }
-  near(p, st) { return !!STATIONS[st] && dist(p, STATIONS[st]) <= REACH(st) + .4; }
+  near(p, st) { return !!this.map.stations[st] && dist(p, this.map.stations[st]) <= this.map.reach(st) + .4; }
 
   // ── Actions des joueurs ──
   act(p, m) {
@@ -160,10 +161,16 @@ export class Game {
       case 'mv': return this.move(p, m);
       case 'opt': {
         if (p !== this.host || this.phase !== 'lobby') return;
-        const v = cleanOption(m.k, m.v); if (v !== null) { this.opt[m.k] = v; this.dirty = true; } return;
+        const v = cleanOption(m.k, m.v); if (v !== null && v !== this.opt[m.k]) { this.opt[m.k] = v; this.dirty = true; if (m.k === 'map') this.gather(); } return;
       }
       case 'color':
         if (this.phase === 'lobby' && COLORS[m.c] && !this.players.some((q) => q.color === m.c)) { p.color = m.c; this.dirty = true; } return;
+      case 'stairs': {
+        const s = this.map.stairs[m.i];
+        if (!s || !['play', 'lobby', 'end'].includes(this.phase) || p.vent !== null || this.t - (p.stairAt ?? -9) < .7 || dist(p, s) > 2) return;
+        const o = this.map.stairs[s.to];
+        p.x = o.x; p.y = o.y; p.tp = (p.tp || 0) + 1; p.moveAt = p.stairAt = this.t; p.hold = p.view = p.opened = p.vis = null; return;
+      }
       case 'bot':
         if (p !== this.host || this.phase !== 'lobby') return;
         if (m.add) {
@@ -190,7 +197,7 @@ export class Game {
       case 'kill': return this.doKill(p, this.byN(m.n));
       case 'report': {
         if (!alive || p.vent !== null) return;
-        const b = this.bodies.find((c) => dist(c, p) < 2.6 && sight(p.x, p.y, c.x, c.y, this.doors));
+        const b = this.bodies.find((c) => dist(c, p) < 2.6 && this.map.sight(p.x, p.y, c.x, c.y, this.doors));
         if (b) this.meet(p, b); return;
       }
       case 'button':
@@ -202,24 +209,24 @@ export class Game {
       case 'vent': {
         if (!alive || !p.killer) return;
         if (p.vent === null) {
-          const v = VENTS.find((q) => dist(q, p) < 1.3);
+          const v = this.map.vents.find((q) => dist(q, p) < 1.3);
           if (!v) return;
           p.vent = v.i; p.x = v.x; p.y = v.y;
         } else if (Number.isInteger(m.to)) {
-          if (!VENTS[p.vent].to.includes(m.to)) return;
-          p.vent = m.to; p.x = VENTS[m.to].x; p.y = VENTS[m.to].y;
+          if (!this.map.vents[p.vent].to.includes(m.to)) return;
+          p.vent = m.to; p.x = this.map.vents[m.to].x; p.y = this.map.vents[m.to].y;
         } else p.vent = null;
         p.tp = (p.tp || 0) + 1; p.moveAt = this.t; return;
       }
-      case 'sab': if (p.killer && Object.hasOwn(SABOTAGES, m.k)) return this.sabotage(m.k); return;
+      case 'sab': if (p.killer && Object.hasOwn(this.map.sabotages, m.k)) return this.sabotage(m.k); return;
       case 'door':
-        if (!p.killer || !Object.hasOwn(DOORS, m.k) || this.sab) return;
+        if (!p.killer || !Object.hasOwn(this.map.doors, m.k) || this.sab) return;
         if (this.doorCd[m.k] > this.t) return 'Portes en recharge';
         this.doors[m.k] = this.t + DOOR_TIME; this.doorCd[m.k] = this.t + SAB_CD; this.dirty = true; return;
       case 'hold': p.hold = alive && this.sab?.k === 'chaudiere' && ['vanne1', 'vanne2'].includes(m.st) && this.near(p, m.st) ? m.st : null; return;
       case 'fix': {
         const s = this.sab;
-        if (!s || !alive || p.vent !== null || !SABOTAGES[s.k].st.includes(m.st) || !this.near(p, m.st)) return;
+        if (!s || !alive || p.vent !== null || !this.map.sabotages[s.k].st.includes(m.st) || !this.near(p, m.st)) return;
         if (s.k === 'air') { if (m.code !== s.code) return 'Mauvais code'; s.done[m.st] = 1; this.dirty = true; if (s.done.code1 && s.done.code2) this.fixed(); }
         if (s.k === 'lumiere' && m.i >= 0 && m.i < 5 && Number.isInteger(m.i)) { s.sw[m.i] ^= 1; this.dirty = true; if (s.sw.every(Boolean)) this.fixed(); }
         if (s.k === 'radio') this.fixed();
@@ -242,7 +249,7 @@ export class Game {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const dt = Math.min(1, this.t - p.moveAt), ghost = !p.alive, d = Math.hypot(x - p.x, y - p.y);
     const max = SPEED * this.opt.speed * 1.25 * dt + .5;
-    const ok = d <= max && x > -3 && y > -3 && x < 62 && y < 44 && (ghost || (free(x, y, this.doors, p.x, p.y, .24) && sight(p.x, p.y, x, y)));
+    const ok = d <= max && x > -3 && y > -3 && x < this.map.w + 3 && y < this.map.h + 3 && (ghost || (this.map.free(x, y, this.doors, p.x, p.y, .24) && this.map.sight(p.x, p.y, x, y)));
     if (!ok) { p.tp = (p.tp || 0) + 1; p.moveAt = this.t; return; } // ramené à sa dernière position valable
     if (d > .01) p.view = p.hold = null;
     if (Math.abs((x - y) - (p.x - p.y)) > .01) p.dir = x - y > p.x - p.y ? 1 : 0;
@@ -250,7 +257,7 @@ export class Game {
   }
   doKill(p, q) {
     if (!p.alive || !p.killer || p.vent !== null || p.kill > 0 || !q?.alive || q.spec || q.killer || q.vent !== null) return;
-    if (dist(p, q) > KILL_DIST[this.opt.killDist] + .4 || !sight(p.x, p.y, q.x, q.y, this.doors)) return;
+    if (dist(p, q) > KILL_DIST[this.opt.killDist] + .4 || !this.map.sight(p.x, p.y, q.x, q.y, this.doors)) return;
     q.alive = false; q.hold = q.vis = q.view = q.opened = null;
     this.bodies.push({ n: q.n, x: q.x, y: q.y, color: q.color, at: this.t });
     p.x = q.x; p.y = q.y; p.tp = (p.tp || 0) + 1; p.kill = this.opt.killCd;
@@ -304,37 +311,38 @@ export class Game {
       const key = `${+h.has('vanne1')}${+h.has('vanne2')}`;
       if (key === '11') this.fixed(); else if (s.key !== key) { s.key = key; s.done = { vanne1: +key[0], vanne2: +key[1] }; this.dirty = true; }
     }
-    if (this.sab?.endAt && this.t >= this.sab.endAt) return this.end('killers', SABOTAGES[this.sab.k].name + ' : personne n’a réparé à temps');
+    if (this.sab?.endAt && this.t >= this.sab.endAt) return this.end('killers', this.map.sabotages[this.sab.k].name + ' : personne n’a réparé à temps');
     for (const p of this.living()) { if (p.bot) botTick(this, p, dt); if (this.phase !== 'play') return; }
   }
 
   // ── Ce que voit chaque joueur ──
-  vision(p) { return VISION * (p.killer ? this.opt.killerVision : this.opt.crewVision * (this.sab?.k === 'lumiere' ? .3 : 1)); }
+  vision(p, dark = this.sab?.k === 'lumiere') { return VISION * (p.killer ? this.opt.killerVision : this.opt.crewVision * (dark ? LIGHTS_OUT : 1)); }
   sees(p, o) {
     if (!p.alive || this.phase !== 'play') return true;
-    return dist(p, o) <= this.vision(p) + .3 && sight(p.x, p.y, o.x, o.y, this.doors);
+    return dist(p, o) <= this.vision(p) + .3 && this.map.sight(p.x, p.y, o.x, o.y, this.doors);
   }
-  /** Volume 0 à 100 de q dans les oreilles de p ; négatif = étouffé par un mur. */
+  /** Volume 0 à 100 de q dans les oreilles de p : on n'entend que les gens en vue, de plus en plus fort en s'approchant. Une panne de courant ne change pas la portée. */
   hear(p, q) {
-    const dead = !q.alive, me = !p.alive;
-    if (this.phase === 'lobby' || this.phase === 'end') return 100;
-    if (dead) return me ? 90 : 0;
-    if (this.phase !== 'play') return 100;
-    const v = Math.round((1 - dist(p, q) / HEAR) * 100);
-    if (v <= 0) return 0;
-    return me || sight(p.x, p.y, q.x, q.y, this.doors) ? Math.min(100, v + 15) : -Math.round(v * .45);
+    if (this.phase !== 'lobby' && this.phase !== 'end' && p.alive && !q.alive) return 0; // les vivants n'entendent jamais les morts
+    if (this.phase !== 'play' && this.phase !== 'lobby') return 100; // réunion et écrans : tout le monde s'entend
+    const fog = this.phase === 'play' && p.alive, range = fog ? Math.min(HEAR, this.vision(p, false)) : HEAR, d = dist(p, q);
+    if (d >= range || !this.visible(p, q) || (fog && !this.map.sight(p.x, p.y, q.x, q.y, this.doors))) return 0;
+    const k = Math.min(1, (range - d) / Math.max(.1, range - HEAR_FULL));
+    return Math.max(4, Math.round(k * k * 100));
   }
+  /** Un joueur caché dans un conduit n'est vu que par les fantômes et par un assassin lui aussi dans un conduit. */
+  visible(p, q) { return q.vent === null || !p.alive || (p.vent !== null && p.killer && q.killer); }
   snap(p) {
     const r = (v) => Math.round(v * 100), flat = (q) => [q.n, r(q.x), r(q.y), q.dir | (q.alive ? 0 : 2) | (q.vis ? 4 : 0) | (q.vent !== null ? 8 : 0), q.vis || 0];
     const others = this.players.filter((q) => q !== p && !q.gone && (q.on || q.alive));
-    const shown = others.filter((q) => (q.alive || !p.alive) && (q.vent === null || !p.alive || (p.vent !== null && p.killer && q.killer)) && this.sees(p, q));
+    const shown = others.filter((q) => (q.alive || !p.alive) && this.visible(p, q) && this.sees(p, q));
     const s = { t: 's', p: shown.map(flat), b: this.bodies.filter((b) => this.sees(p, b)).map((b) => [b.n, r(b.x), r(b.y), b.color]), tp: p.tp || 0, v: {} };
     if (p.sentTp !== s.tp || !p.sentFull) s.me = [r(p.x), r(p.y)];
     if (p.voice) for (const q of others) if (q.voice && q.on) { const v = this.hear(p, q); if (v) s.v[q.n] = Math.round(v / 4) * 4; }
     if (p.killer) { s.k = Math.ceil(p.kill); s.sc = Math.ceil(this.sabCd || 0); s.vent = p.vent; }
     if (p.view && this.sab?.k !== 'radio') {
-      if (p.view === 'carte') { s.adm = {}; for (const q of this.living().concat(this.bodies)) { const k = roomAt(q.x, q.y); if (k) s.adm[k] = (s.adm[k] || 0) + 1; } }
-      else s.cam = this.living().filter((q) => q.vent === null && CAMERAS.some(([x, y]) => Math.hypot(q.x - x, q.y - y) < CAM_R)).map(flat);
+      if (p.view === 'carte') { s.adm = {}; for (const q of this.living().concat(this.bodies)) { const k = this.map.roomAt(q.x, q.y); if (k) s.adm[k] = (s.adm[k] || 0) + 1; } }
+      else s.cam = this.living().filter((q) => q.vent === null && this.map.cams.some(([x, y]) => Math.hypot(q.x - x, q.y - y) < CAM_R)).map(flat);
     }
     if (this.players.some((q) => q.view === 'cameras')) s.rec = 1;
     const str = JSON.stringify(s);

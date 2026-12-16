@@ -1,12 +1,11 @@
 // Bots simples : ils font des missions, réparent, signalent les corps, votent, et tuent s'ils sont assassins.
-import { STATIONS, path, slide, sight, VENTS } from '../shared/map.js';
-import { SPEED, KILL_DIST, SABOTAGES, VISUAL } from '../shared/rules.js';
+import { SPEED, KILL_DIST, VISUAL } from '../shared/rules.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function goTo(g, p, st, then) { p.ai.goal = { st, then, at: 0, path: path(p.x, p.y, STATIONS[st].x, STATIONS[st].y, g.doors) }; }
+function goTo(g, p, st, then) { p.ai.goal = { st, then, at: 0, path: g.map.path(p.x, p.y, g.map.stations[st].x, g.map.stations[st].y, g.doors) }; }
 
 export function botTick(g, p, dt) {
   const ai = p.ai;
@@ -24,7 +23,7 @@ export function botTick(g, p, dt) {
     }
     if (g.t >= ai.bodyAt) {
       if (dist(p, body) < 2.4) { p.suspect = ai.suspect; p.saw = true; return g.act(p, { t: 'report' }); }
-      const way = path(p.x, p.y, body.x, body.y, g.doors);
+      const way = g.map.path(p.x, p.y, body.x, body.y, g.doors);
       if (way) return walk(g, p, way, dt);
     }
     return;
@@ -38,34 +37,34 @@ export function botTick(g, p, dt) {
         ai.ignore = prey[0].n; ai.goal = null; ai.hunt = g.t + 3;
         return;
       }
-      const way = path(p.x, p.y, prey[0].x, prey[0].y, g.doors);
+      const way = g.map.path(p.x, p.y, prey[0].x, prey[0].y, g.doors);
       if (way) return walk(g, p, way, dt);
     }
-    if (!g.sab && g.sabCd <= 0 && Math.random() < dt / 25) g.act(p, { t: 'sab', k: any(Object.keys(SABOTAGES)) });
-    if (Math.random() < dt / 60) g.act(p, { t: 'door', k: any(['refectoire', 'securite', 'electricite', 'infirmerie']) });
+    if (!g.sab && g.sabCd <= 0 && Math.random() < dt / 25) g.act(p, { t: 'sab', k: any(Object.keys(g.map.sabotages)) });
+    if (Math.random() < dt / 60) g.act(p, { t: 'door', k: any(Object.keys(g.map.doors)) });
   }
 
   // Sabotage : une partie des bots va réparer
   if (g.sab && ai.sab !== g.sab) {
     ai.sab = g.sab;
-    if (!p.killer && Math.random() < (SABOTAGES[g.sab.k].crisis ? .95 : .5)) { ai.goal = null; p.opened = p.vis = null; goTo(g, p, SABOTAGES[g.sab.k].st[p.n % SABOTAGES[g.sab.k].st.length], 'fix'); }
+    if (!p.killer && Math.random() < (g.map.sabotages[g.sab.k].crisis ? .95 : .5)) { ai.goal = null; p.opened = p.vis = null; goTo(g, p, g.map.sabotages[g.sab.k].st[p.n % g.map.sabotages[g.sab.k].st.length], 'fix'); }
   }
 
   const goal = ai.goal;
   if (!goal) {
     const i = p.tasks.findIndex((t) => t.step < t.steps.length && t.wait <= g.t);
-    if (p.killer) goTo(g, p, any(p.tasks.flatMap((t) => t.steps))?.[0] || any(Object.keys(STATIONS).filter((s) => STATIONS[s].side !== 'b')), 'fake');
+    if (p.killer) goTo(g, p, any(p.tasks.flatMap((t) => t.steps))?.[0] || any(Object.keys(g.map.stations).filter((s) => g.map.stations[s].side !== 'b')), 'fake');
     else if (i >= 0) { goTo(g, p, p.tasks[i].steps[p.tasks[i].step][0], 'task'); ai.goal.i = i; }
-    else goTo(g, p, any(Object.keys(STATIONS).filter((s) => STATIONS[s].side !== 'b')), 'fake');
+    else goTo(g, p, any(Object.keys(g.map.stations).filter((s) => g.map.stations[s].side !== 'b')), 'fake');
     return;
   }
-  if (!goal.path) { if (g.t > (goal.retry ?? 0)) { goal.retry = g.t + 1; goal.path = path(p.x, p.y, STATIONS[goal.st].x, STATIONS[goal.st].y, g.doors); } return; }
+  if (!goal.path) { if (g.t > (goal.retry ?? 0)) { goal.retry = g.t + 1; goal.path = g.map.path(p.x, p.y, g.map.stations[goal.st].x, g.map.stations[goal.st].y, g.doors); } return; }
   if (goal.path.length) return walk(g, p, goal.path, dt);
 
   // Arrivé au poste
   if (goal.then === 'fix') {
     const s = g.sab;
-    if (!s || !SABOTAGES[s.k].st.includes(goal.st)) { ai.goal = null; return; }
+    if (!s || !g.map.sabotages[s.k].st.includes(goal.st)) { ai.goal = null; return; }
     goal.at ||= g.t + rnd(1.5, 3);
     if (s.k === 'chaudiere') { p.hold = goal.st; return; }
     if (g.t < goal.at) return;
@@ -83,10 +82,11 @@ export function botTick(g, p, dt) {
 }
 
 function walk(g, p, way, dt) {
+  if (way[0][2]) { [p.x, p.y] = way.shift(); return; } // escalier
   const [tx, ty] = way[0], d = Math.hypot(tx - p.x, ty - p.y), step = SPEED * g.opt.speed * .9 * dt;
   if (d < Math.max(.12, step)) { p.x = tx; p.y = ty; way.shift(); return; }
   const ox = p.x, oy = p.y;
-  [p.x, p.y] = slide(p.x, p.y, (tx - p.x) / d * step, (ty - p.y) / d * step, g.doors);
+  [p.x, p.y] = g.map.slide(p.x, p.y, (tx - p.x) / d * step, (ty - p.y) / d * step, g.doors);
   if (p.x - p.y !== ox - oy) p.dir = p.x - p.y > ox - oy ? 1 : 0;
   if (Math.hypot(p.x - ox, p.y - oy) < step * .2 && p.ai.goal) p.ai.goal.path = null; // bloqué : recalcul
 }

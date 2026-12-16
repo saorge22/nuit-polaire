@@ -61,13 +61,13 @@ export class Voice {
   play(p, track) {
     const ac = audio(), stream = new MediaStream([track]);
     p.el = new Audio(); p.el.srcObject = stream; p.el.muted = true; p.el.play().catch(() => {}); // Chrome a besoin d'un lecteur pour que le flux arrive
-    p.gain = ac.createGain(); p.gain.gain.value = 0; p.low = ac.createBiquadFilter(); p.low.type = 'lowpass'; p.low.frequency.value = 18000; p.an = ac.createAnalyser(); p.an.fftSize = 256;
-    const src = ac.createMediaStreamSource(stream); src.connect(p.an); src.connect(p.low).connect(p.gain).connect(ac.destination);
+    p.gain = ac.createGain(); p.gain.gain.value = 0; p.an = ac.createAnalyser(); p.an.fftSize = 256;
+    const src = ac.createMediaStreamSource(stream); src.connect(p.an); src.connect(p.gain).connect(ac.destination);
     this.volume(p, p.vol, true);
   }
   volume(p, v, force) {
     if (v === p.vol && !force) return; p.vol = v; if (!p.gain) return;
-    const t = audio().currentTime; p.gain.gain.setTargetAtTime(Math.abs(v) / 100 * 1.2, t, .08); p.low.frequency.setTargetAtTime(v < 0 ? 700 : 18000, t, .08);
+    p.gain.gain.setTargetAtTime(v / 100, audio().currentTime, .08);
   }
   volumes(map) { for (const p of this.peers.values()) this.volume(p, map[p.n] || 0); }
   levels() {
