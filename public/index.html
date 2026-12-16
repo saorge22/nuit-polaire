@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Nuit Polaire</title>
+<meta name="description" content="Jeu multijoueur : des équipiers, un assassin, et un vocal de proximité.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="stick" hidden><i></i></div>
+
+<section id="home" class="screen">
+  <form class="homebox">
+    <h1>Nuit Polaire</h1>
+    <p class="lead">Une base isolée, des missions à finir, et un assassin parmi vous.</p>
+    <label>Ton pseudo <input id="name" maxlength="14" autocomplete="nickname" required></label>
+    <button id="create" class="main" type="submit">Créer une partie</button>
+    <div class="joinrow"><label>Code d’un ami <input id="code" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="join" type="button">Rejoindre</button></div>
+    <p class="small">Le jeu demande ton micro pour le vocal de proximité. Les voix passent directement entre joueurs, qui peuvent donc techniquement voir ton adresse IP : joue avec des gens de confiance.</p>
+  </form>
+</section>
+
+<section id="hud" hidden>
+  <div id="left"><div id="bar"><i></i><span>Missions de l’équipe</span></div><div id="tasks"></div></div>
+  <div id="alert" hidden></div>
+  <div id="place"></div>
+  <div id="top"><button id="bMic">Micro</button><button id="bMap">Plan</button></div>
+  <div id="vents"></div>
+  <div id="acts">
+    <button id="bSab" class="act red">Saboter<kbd>C</kbd></button><button id="bVent" class="act red">Conduit<kbd>V</kbd></button>
+    <button id="bKill" class="act red">Tuer<kbd>F</kbd></button><button id="bRep" class="act">Signaler<kbd>R</kbd></button><button id="bUse" class="act">Utiliser<kbd>E</kbd></button>
+  </div>
+  <button id="bGhost" hidden>Discuter entre fantômes</button>
+</section>
+
+<aside id="lobby" hidden></aside>
+<section id="modal" hidden><div class="panel"><button class="x" aria-label="Fermer">×</button><h2></h2><div class="body"></div></div></section>
+<section id="meeting" class="screen" hidden></section>
+<section id="over" class="screen" hidden></section>
+<div id="chatbox" hidden><div id="log" aria-live="polite"></div><form id="say"><input maxlength="200" placeholder="Écrire un message" aria-label="Message"><button>Envoyer</button></form></div>
+<div id="toast" role="status"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

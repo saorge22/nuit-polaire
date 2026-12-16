@@ -1,0 +1,14 @@
+{
+  "name": "nuit-polaire",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Jeu multijoueur isométrique : équipiers contre assassin, avec vocal de proximité",
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/test.js",
+    "heberger": "node tools/heberger.js"
+  },
+  "dependencies": { "ws": "^8.23.3" }
+}
