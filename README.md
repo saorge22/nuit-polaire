@@ -9,6 +9,7 @@ L'hôte choisit la carte dans les réglages du salon :
 - **Base polaire** : la station dans la neige.
 - **Manoir des Ombres** : salle des supplices, prison, trois bibliothèques, alchimiste, savant fou, puis deux étages par les escaliers (`E` pour monter ou descendre). 20 mini-jeux à lui.
 - **Île Peace & Ganja** : une île en forme de logo peace and love, forêt enchantée au centre. 51 missions simples, 22 missions longues, 51 habitants à qui parler (`E`), 12 secrets à trouver. 11 quêtes scénarisées : parle à un habitant qui porte un « ? » violet, cherche le « ! », l'histoire continue.
+- **Le Grand Express** : un train qui s'arrête dans quatre régions (forêt, neige, désert, ville détruite), puis recommence. À chaque arrêt on descend faire ses missions, puis on remonte avant le départ. La discussion et le vote se font à bord, en se promenant dans les wagons pendant que le paysage défile. Un joueur éliminé est éjecté par la fenêtre. 28 missions simples et 6 histoires qui traversent plusieurs régions. Durée des arrêts : réglage du salon.
 
 ## Essayer sur ton PC
 
@@ -49,17 +50,18 @@ Commandes : ZQSD ou flèches, `E` utiliser, `R` signaler, `F` tuer, `V` conduit,
 | Fichier | Contenu |
 |---|---|
 | `shared/rules.js` | Réglages, couleurs, équilibrage |
-| `shared/maps/base.js`, `shared/maps/manoir.js`, `shared/maps/ganja.js` | Une carte par fichier : salles, portes, conduits, meubles, missions, sabotages |
+| `shared/maps/base.js`, `shared/maps/manoir.js`, `shared/maps/ganja.js`, `shared/maps/train.js` | Une carte par fichier : salles, portes, conduits, meubles, missions, sabotages |
 | `shared/maps/ganja-gens.js` | Habitants de l'île, dialogues, secrets |
 | `shared/maps/ganja-quetes.js` | Les 11 quêtes scénarisées : dialogues, objets, ce qui change à la fin |
 | `public/js/quests.js` | Moteur des quêtes |
 | `shared/maps/ganja-missions.js` | Les 73 missions de l'île |
+| `shared/maps/train-regions.js` | Les quatre régions du train : lieux, décors, habitants, missions |
 | `shared/map.js` | Moteur commun aux cartes |
 | `server/game.js` | Règles et déroulement |
 | `server/bot.js` | Bots |
 | `public/js/render.js` | Affichage isométrique |
-| `public/js/art-base.js`, `public/js/art-manoir.js`, `public/js/art-ganja.js` | Décors de chaque carte |
-| `public/js/tasks.js`, `public/js/tasks-manoir.js`, `public/js/tasks-ganja.js` | Mini-jeux |
+| `public/js/art-base.js`, `public/js/art-manoir.js`, `public/js/art-ganja.js`, `public/js/art-train.js` | Décors de chaque carte (et vidéo d’éjection du train) |
+| `public/js/tasks.js`, `public/js/tasks-manoir.js`, `public/js/tasks-ganja.js`, `public/js/tasks-train.js` | Mini-jeux |
 | `public/js/voice.js` | Vocal |
 
 Tests : `npm test`.

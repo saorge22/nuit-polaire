@@ -11,7 +11,7 @@ export const COLORS = [
 // clé: [libellé, défaut, min, max, pas, unité]  ou  [libellé, défaut, [[valeur, texte], …]]
 const YN = [[1, 'Oui'], [0, 'Non']];
 export const OPTIONS = {
-  map: ['Carte', 0, [[0, 'Base polaire'], [1, 'Manoir des Ombres'], [2, 'Île Peace & Ganja']]],
+  map: ['Carte', 0, [[0, 'Base polaire'], [1, 'Manoir des Ombres'], [2, 'Île Peace & Ganja'], [3, 'Le Grand Express']]],
   assassins: ['Assassins', 1, 1, 3, 1, ''],
   confirm: ['Révéler le rôle des éjectés', 1, YN],
   meetings: ['Réunions d’urgence par joueur', 1, 0, 9, 1, ''],
@@ -29,6 +29,7 @@ export const OPTIONS = {
   common: ['Missions communes', 1, 0, 2, 1, ''],
   long: ['Missions longues', 1, 0, 3, 1, ''],
   short: ['Missions courtes', 2, 0, 5, 1, ''],
+  stop: ['Train : durée des arrêts', 90, 45, 240, 15, ' s'],
 };
 export const defaults = () => Object.fromEntries(Object.entries(OPTIONS).map(([k, o]) => [k, o[1]]));
 export function cleanOption(k, v) {
@@ -41,10 +42,11 @@ export function cleanOption(k, v) {
 export const maxAssassins = (n) => (n >= 9 ? 3 : n >= 7 ? 2 : 1);
 
 export const SPEED = 4, VISION = 7, LIGHTS_OUT = .15, /* vue normale en cases, et part qu’il en reste en panne de courant */ KILL_DIST = [1.2, 1.8, 2.6], HEAR = 7, HEAR_FULL = 1.2; // voix : portée maximale, et distance où on s’entend à 100 %
+export const STOP_MIN = 30, BOARD = 5, EJECT_SHOW = 10; // train : arrêt minimal, délai de départ quand tout le monde est monté, durée de la vidéo
 export const FIRST_KILL_CD = 10, SAB_CD = 30, CRISIS = 30, DOOR_TIME = 10, SAMPLE_WAIT = 60;
 
 /** Mini-jeux qui se voient de l'extérieur : ils innocentent le joueur. */
-export const VISUAL = new Set(['scanner', 'glace', 'levier', 'balises', 'potion', 'orgue', 'g_lucioles', 'g_tambour', 'g_braise', 'g_recolte']);
+export const VISUAL = new Set(['scanner', 'glace', 'levier', 'balises', 'potion', 'orgue', 'g_lucioles', 'g_tambour', 'g_braise', 'g_recolte', 't_f_grille', 't_n_yeti', 't_d_serpent', 't_v_robot']);
 /** Durée minimale côté serveur (secondes), contre la triche. */
 export const MIN_TIME = { scanner: 9, telecharger: 7, envoyer: 7, verser: 2, memoire: 5, glace: 3, levier: 1.5, fils: 1, badge: .5,
   potion: 5, orgue: 6, runes: 2, tableau: 3, etoiles: 1.5, pendule: 1.5, feu: 4, poupees: 3, lampe: 1, arroser: 1.5, gamelle: 1.5 };

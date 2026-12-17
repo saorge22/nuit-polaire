@@ -24,7 +24,7 @@ export function leaf(c, x, y, r, col = '#3fa04a', rot = 0) {
 }
 const pics = new Map();
 /** Émoji gardé en image : bien plus rapide que du texte à chaque instant. */
-function emo(c, s, x, y, z = 14, rot = 0) {
+export function emo(c, s, x, y, z = 14, rot = 0) {
   let g = pics.get(s); if (!g) { g = document.createElement('canvas'); g.width = g.height = 96; const k = g.getContext('2d'); k.font = '70px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillStyle = '#fff'; k.fillText(s, 48, 52); pics.set(s, g); }
   const w = z * 1.37; c.save(); c.translate(x, y); if (rot) c.rotate(rot); c.drawImage(g, -w / 2, -w / 2, w, w); c.restore();
 }
@@ -119,7 +119,7 @@ const kindCol = (x, y) => (polar(x, y)[1] > 140 ? '#63c2b0' : '#c8392f');
 
 // ── Habitants ──
 const darker = (h) => (h[0] === '#' ? shade(h, -.28) : h);
-function person(c, X, Y, o, t, sd, mv, dir) {
+export function person(c, X, Y, o, t, sd, mv, dir) {
   c.save(); c.translate(X, Y); if (o.small) c.scale(.72, .72); if (!dir) c.scale(-1, 1);
   const dance = o.w === 3, st = mv ? sin(t * 9 + sd) : 0, bob = dance ? abs(sin(t * 5)) * 4 : mv ? abs(st) * 2 : sin(t * 1.8 + sd * 9) * .9, sk = o.s, dk = darker(sk);
   ell(c, 0, 0, 13, 6, '#0005'); if (dance) c.rotate(sin(t * 5) * .1);
@@ -180,12 +180,12 @@ export function actors(c, M, t, on) {
   const out = [];
   let close = null, cd = 2.6; for (const n of M.npcs) { const [x, y] = where(n, t), d = Math.hypot(x - life.view[0], y - life.view[1]); if (d < cd) { close = n; cd = d; } } // un seul nom à la fois
   for (const n of M.npcs) { const [x, y, dir, mv] = where(n, t); if (!on(x, y)) continue; const [X, Y] = iso(x, y), sd = (n.sd ??= hash(n.x || n.deg, n.y || 1)); out.push([x + y + .06, () => { if (n.look.kind) creature(c, X, Y, n.look, t, sd, dir); else person(c, X, Y, n.look, t, sd, mv, dir); if (n === close) label(c, n.name, X, Y + 15, '#ffe9b8'); }]); }
-  for (const o of life.items) if (on(o.x, o.y)) { const [X, Y] = iso(o.x, o.y); out.push([o.x + o.y, () => { glow(c, X, Y - 8, 26 + sin(t * 3) * 5, '#c79bff', .55); ell(c, X, Y, 10, 4.5, '#0005'); emo(c, o.icon, X, Y - 10 + sin(t * 2) * 1.5, 21); }]); } // objets de quête
+  if (M.id === 'ganja') for (const o of life.items) if (on(o.x, o.y)) { const [X, Y] = iso(o.x, o.y); out.push([o.x + o.y, () => { glow(c, X, Y - 8, 26 + sin(t * 3) * 5, '#c79bff', .55); ell(c, X, Y, 10, 4.5, '#0005'); emo(c, o.icon, X, Y - 10 + sin(t * 2) * 1.5, 21); }]); } // objets de quête
   return out;
 }
 
 // ── Bulles ──
-function bubble(c, X, Y, s, a, gold) {
+export function bubble(c, X, Y, s, a, gold) {
   const L = ['']; for (const w of s.split(' ')) if ((L[L.length - 1] + ' ' + w).length > 30) L.push(w); else L[L.length - 1] += (L[L.length - 1] && ' ') + w;
   c.save(); c.globalAlpha = Math.max(0, Math.min(1, a)); c.font = '700 11px "Trebuchet MS", sans-serif'; c.textAlign = 'center'; const w = Math.max(...L.map((l) => c.measureText(l).width)) + 18, h = L.length * 14 + 8; c.fillStyle = gold ? '#fff0b8' : '#fffaf0'; c.strokeStyle = '#2a1a2066'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(X - w / 2, Y - h, w, h, 9); c.fill(); c.stroke(); poly(c, [[X - 5, Y - 1], [X + 5, Y - 1], [X, Y + 7]], c.fillStyle); c.fillStyle = '#2a1a20'; L.forEach((l, i) => c.fillText(l, X, Y - h + 16 + i * 14)); c.restore();
 }
@@ -198,6 +198,8 @@ function talks(c, M, t, on) {
   life.scenes.forEach((S, i) => { const P = 3.4, len = S.length * P + 4, u = (t + i * 3.7) % len, k = Math.floor(u / P); if (k >= S.length) return; const n = byId[S[k][0]]; if (live && T.n === n) return; const [x, y, X, Y] = head(n, t); if (on(x, y)) bubble(c, X, Y - up(n), S[k][1], Math.min((u % P) * 5, (P - .25 - u % P) * 5)); });
   if (live) { const [x, y, X, Y] = head(T.n, t); if (on(x, y)) bubble(c, X, Y - up(T.n), T.line, Math.min((t - T.at) * 8, (5.5 - t + T.at) * 4), 1); }
 }
+/** Seulement la phrase de la personne à qui on vient de parler. */
+export function saying(c, t, on) { const T = life.talk; if (!T || t - T.at >= 5.5) return; const [x, y, X, Y] = head(T.n, t); if (on(x, y)) bubble(c, X, Y, T.line, Math.min((t - T.at) * 8, (5.5 - t + T.at) * 4), 1); }
 /** Parler à un habitant : il dit sa phrase suivante. */
 export function speak(n, t) { n.said = ((n.said ?? -1) + 1) % n.lines.length; life.talk = { n, line: n.lines[n.said], at: t }; life.met.add(n.id); }
 

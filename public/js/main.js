@@ -1,17 +1,19 @@
 // Client : connexion, déplacement, boucle d'affichage et interface.
 import { MAPS } from '/shared/map.js';
 import { OPTIONS, COLORS, SPEED, VISION, LIGHTS_OUT, KILL_DIST, MIN_TIME, MIN_PLAYERS, MAX_PLAYERS, maxAssassins } from '/shared/rules.js';
-import { M, setMap, setQuality, scene, vision, backdrop, pins, questLayer, unproject, drawMap, portrait, mapPos } from './render.js';
+import { M, setMap, prepare, setQuality, scene, vision, backdrop, pins, questLayer, unproject, drawMap, portrait, mapPos } from './render.js';
 import { iso } from './draw.js';
 import * as Q from './quests.js';
 import { GAMES as BASE_GAMES, FIX_GAME } from './tasks.js';
 import { GAMES as MANOR_GAMES } from './tasks-manoir.js';
 import { GAMES as GANJA_GAMES } from './tasks-ganja.js';
+import { GAMES as TRAIN_GAMES } from './tasks-train.js';
+import { trip, cutscene, CUES } from './art-train.js';
 import { life, speak, where } from './art-ganja.js';
 import { Voice } from './voice.js';
 import { audio, sfx } from './audio.js';
 
-const GAMES = { ...BASE_GAMES, ...MANOR_GAMES, ...GANJA_GAMES };
+const GAMES = { ...BASE_GAMES, ...MANOR_GAMES, ...GANJA_GAMES, ...TRAIN_GAMES };
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k !== null && k !== undefined && k !== false)); return e; };
 const qs = new URLSearchParams(location.search), touch = matchMedia('(pointer: coarse)').matches;
@@ -77,16 +79,36 @@ function open(name) {
   };
 }
 
+// ── Le train ──
+const region = (i) => MAPS[G.opt.map].legs[i];
+const aboard = () => !!G.train && M.aboard(me.x, me.y);
+/** Réunion à bord : on peut marcher pendant qu'on discute. */
+const riding = () => !!G?.train && G.phase === 'meeting';
+let cut = null, whistled = false;
+function rails(old) {
+  const T = G.train; if (!T) return; const start = T.riding && (!old?.train || !old.train.riding || (trip.tour && G.phase !== 'lobby'));
+  trip.tour = T.stop < 0 && G.phase === 'lobby'; if (start) trip.t0 = now(); trip.next = T.next; trip.from = T.stop < 0 ? 3 : T.stop;
+  if (!T.riding && old?.train?.riding !== false) { whistled = false; toast('Arrêt : ' + M.region); }
+  if (T.riding && G.phase !== 'lobby') setTimeout(() => { if (G?.train?.riding) prepare(region(G.train.next)); }, 900);
+}
+/** Compte à rebours du départ, en haut de l'écran. */
+function departure() {
+  const T = G.train, on = !!T && G.phase === 'play'; if ($('depart').hidden === on) $('depart').hidden = !on; if (!on) return;
+  const s = Math.ceil(left(T.out)), late = s <= 20 && !aboard() && !dead; if (s <= 15 && !whistled) { whistled = true; sfx.whistle(); }
+  $('depart').className = (late ? 'late' : '') + (G.sab ? ' low' : ''); $('depart').firstElementChild.textContent = `Départ dans ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('depart').lastElementChild.textContent = late ? 'Remonte dans le train !' : T.boarding ? 'Tout le monde est à bord' : `${M.region}, puis ${region(T.next).region}`;
+}
+
 // ── Messages du serveur ──
 function state(m) {
   const old = G; G = m; gAt = now(); dead = !m.alive;
-  if (setMap(m.opt.map)) { ents.clear(); bodies = []; }
+  const before = M, at = MAPS[m.opt.map]; if (setMap(m.train && !m.train.riding ? at.legs[m.train.stop] : at)) { if (before.id !== M.id) ents.clear(); bodies = []; } rails(old);
   voice.sync(m.you, m.players);
   if (!old) { $('home').hidden = true; $('hud').hidden = false; }
   if (old?.phase !== m.phase) {
     closeModal(); over.hidden = true;
     if (m.phase === 'reveal') { reveal(); ents.clear(); bodies = []; $('log').replaceChildren(); }
-    if (m.phase === 'meeting') { picked = null; sfx.meeting(); }
+    if (m.phase === 'meeting') { picked = null; if (m.train && !m.meeting.by) sfx.whistle(); else sfx.meeting(); }
     if (m.phase === 'eject') ejected();
     if (m.phase === 'end') ending();
   }
@@ -97,7 +119,7 @@ function state(m) {
 }
 function snapshot(m) {
   snap = m;
-  if (m.me) { if (M.floorOf(me.x, me.y) !== M.floorOf(m.me[0] / 100, m.me[1] / 100)) fadeAt = now(); me.x = m.me[0] / 100; me.y = m.me[1] / 100; if (modal && !modal.map && tp !== -1) closeModal(); tp = m.tp; }
+  if (m.me) { if (M.legs ? Math.hypot(me.x - m.me[0] / 100, me.y - m.me[1] / 100) > 6 : M.floorOf(me.x, me.y) !== M.floorOf(m.me[0] / 100, m.me[1] / 100)) fadeAt = now(); me.x = m.me[0] / 100; me.y = m.me[1] / 100; if (modal && !modal.map && tp !== -1) closeModal(); tp = m.tp; }
   const seen = new Set();
   for (const [n, x, y, f, vis] of m.p) {
     seen.add(n); const e = ents.get(n) || { n, x: x / 100, y: y / 100, alpha: 0 }; ents.set(n, e);
@@ -131,7 +153,7 @@ cv.onpointerdown = (e) => { document.activeElement?.blur(); if (e.pointerType ==
 cv.onpointermove = (e) => { if (stick?.id !== e.pointerId) return; let x = (e.clientX - stick.x) / 46, y = (e.clientY - stick.y) / 46; const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } stick.dx = x; stick.dy = y; $('stick').firstElementChild.style.transform = `translate(${x * 40}px,${y * 40}px)`; };
 cv.onpointerup = cv.onpointercancel = (e) => { if (e?.type === 'pointerup' && tapAt && now() - tapAt.t < .3 && Math.hypot(e.clientX - tapAt.x, e.clientY - tapAt.y) < 12) tap(e, false); tapAt = null; stick = null; $('stick').hidden = true; $('stick').firstElementChild.style.transform = ''; };
 
-const canMove = () => G && ['play', 'lobby', 'end'].includes(G.phase) && !modal && (snap.vent === null || snap.vent === undefined);
+const canMove = () => G && (['play', 'lobby', 'end'].includes(G.phase) || riding()) && !modal && (snap.vent === null || snap.vent === undefined);
 let sentAt = 0, lastSent = '';
 function movement(dt) {
   const k = (...c) => c.some((x) => keys.has(x));
@@ -148,11 +170,11 @@ function movement(dt) {
 
 // ── Ce que le joueur peut faire ici ──
 const near = (id) => Math.hypot(M.stations[id].x - me.x, M.stations[id].y - me.y) <= M.reach(id);
-const todo = () => (G.killer || G.spec || (G.sab?.k === 'radio' && !dead) ? [] : G.tasks.map((t, i) => ({ t, i, s: t.steps[t.step] })).filter((o) => o.s));
+const todo = () => (G.killer || G.spec || (G.sab?.k === 'radio' && !dead) ? [] : G.tasks.map((t, i) => ({ t, i, s: t.steps[t.step] })).filter((o) => o.s && M.stations[o.s[0]]));
 function usable() {
   if (modal) return null; const q = quest();
   const s = M.stairs.find((q) => Math.hypot(q.x - me.x, q.y - me.y) < 1.3), climb = s ? { label: s.dir > 0 ? 'Monter' : 'Descendre', go: () => { sfx.vent(); send({ t: 'stairs', i: s.i }); } } : null;
-  if (G.phase !== 'play' || G.spec) return G.phase === 'play' || G.phase === 'lobby' ? climb || q || curious() : null;
+  if (G.phase !== 'play' || G.spec) return G.phase === 'play' || G.phase === 'lobby' || riding() ? climb || q || curious() : null;
   if (!dead && G.sab) for (const st of M.sabotages[G.sab.k].st) if (near(st) && !(G.sab.k === 'air' && G.sab.done[st])) return { label: 'Réparer', go: () => openFix(st) };
   const t = todo().filter((o) => near(o.s[0])).sort((a, b) => Math.hypot(M.stations[a.s[0]].x - me.x, M.stations[a.s[0]].y - me.y) - Math.hypot(M.stations[b.s[0]].x - me.x, M.stations[b.s[0]].y - me.y))[0];
   if (q && (!t || q.d < Math.hypot(M.stations[t.s[0]].x - me.x, M.stations[t.s[0]].y - me.y))) return q;
@@ -188,7 +210,7 @@ let hudAt = 0;
 function hud(force) {
   if (!G || (!force && now() - hudAt < .1)) return; hudAt = now();
   const play = G.phase === 'play', K = play && G.killer, show = (id, v) => { if ($(id).hidden === !!v) $(id).hidden = !v; };
-  const isle = M.id === 'ganja' && (play || G.phase === 'lobby'), withQ = isle && Q.active().length > 0; show('left', !['lobby', 'end'].includes(G.phase) || withQ); show('tasks', G.phase !== 'lobby'); show('quests', withQ); show('bQuest', isle); show('bar', G.bar !== null); if (G.bar !== null) $('bar').firstElementChild.style.width = G.bar * 100 + '%';
+  const isle = M.id === 'ganja' && (play || G.phase === 'lobby'), withQ = isle && Q.active().length > 0; show('left', (!['lobby', 'end'].includes(G.phase) && !(G.train && ['meeting', 'eject'].includes(G.phase))) || withQ); departure(); show('tasks', G.phase !== 'lobby'); show('quests', withQ); show('bQuest', isle); show('bar', G.bar !== null); if (G.bar !== null) $('bar').firstElementChild.style.width = G.bar * 100 + '%';
   const u = usable(), vent = K && !dead && (snap.vent !== null && snap.vent !== undefined || M.vents.some((v) => Math.hypot(v.x - me.x, v.y - me.y) < 1.2)), t = target();
   const set = (id, text, key) => { const s = text + '|' + key; if ($(id).dataset.s !== s) { $(id).dataset.s = s; $(id).replaceChildren(...(Array.isArray(text) ? [text[0], el('b', { textContent: text[1] })] : [text]), el('kbd', { textContent: key })); } };
   show('bUse', (play && !G.spec) || u); $('bUse').disabled = !u; set('bUse', u?.label || 'Utiliser', 'E');
@@ -209,9 +231,9 @@ function hud(force) {
 function taskList() {
   const box = $('tasks'); const line = (text, cls) => el('p', { textContent: text, className: cls || '' }); const out = [];
   if (G.spec) out.push(line('Partie en cours : tu joueras à la prochaine'));
-  else { if (G.killer) out.push(line(dead ? 'Tu es mort, mais tu peux encore saboter' : 'Élimine les équipiers sans te faire prendre', 'red'), line('Fausses missions :')); else if (dead) out.push(line('Tu es mort : finis tes missions pour aider', 'red'));
+  else { const hide = (t) => G.train && t.step < t.steps.length && M.stopOf[t.steps[t.step][0]][0] !== (G.train.riding ? G.train.next : G.train.stop); let away = 0; if (G.killer) out.push(line(dead ? 'Tu es mort, mais tu peux encore saboter' : 'Élimine les équipiers sans te faire prendre', 'red'), line('Fausses missions :')); else if (dead) out.push(line('Tu es mort : finis tes missions pour aider', 'red'));
     if (G.sab?.k === 'radio' && !G.killer && !dead) out.push(line(M.sabotages.radio.name + ' : missions illisibles', 'red'));
-    else for (const t of G.tasks) { const end = t.step >= t.steps.length, s = M.stations[(t.steps[t.step] || t.steps.at(-1))[0]], w = Math.ceil(left(t.wait)), n = t.steps.length; out.push(line(`${M.rooms[M.roomAt(s.x, s.y)][0]} : ${M.tasks[t.id].name}${n > 1 ? ` (${t.step}/${n})` : ''}${w && !end ? ` ${w} s` : ''}`, end ? 'ok' : t.step ? 'mid' : '')); } }
+    else for (const t of G.tasks) { if (G.train && (hide(t) || t.step >= t.steps.length)) { away += hide(t) ? 1 : 0; continue; } const end = t.step >= t.steps.length, s = M.stations[(t.steps[t.step] || t.steps.at(-1))[0]], w = Math.ceil(left(t.wait)), n = t.steps.length; out.push(line(`${M.stopOf ? M.stopOf[t.steps[t.step][0]][1] : M.rooms[M.roomAt(s.x, s.y)][0]} : ${M.tasks[t.id].name}${n > 1 ? ` (${t.step}/${n})` : ''}${w && !end ? ` ${w} s` : ''}`, end ? 'ok' : t.step ? 'mid' : '')); } if (G.train && !(G.sab?.k === 'radio' && !G.killer && !dead)) { if (away === G.tasks.filter((t) => t.step < t.steps.length).length) out.push(line(away ? 'Plus rien à faire ici : remonte dans le train' : 'Toutes tes missions sont finies', 'ok')); if (away) out.push(line(`Aux autres arrêts : ${away} mission${away > 1 ? 's' : ''}`)); } }
   box.replaceChildren(...out);
 }
 
@@ -236,6 +258,7 @@ function openFix(st) { const b = openModal(M.sabotages[G.sab.k].name); modal.sab
 function marks() {
   const list = [...todo().map((o) => ({ id: o.s[0], name: M.tasks[o.t.id].name })), ...(G.sab ? M.sabotages[G.sab.k].st.map((id) => ({ id, red: 1, name: 'À réparer' })) : [])], f = M.floorOf(me.x, me.y), up = {};
   for (const m of list) { const s = M.stations[m.id], g = M.floorOf(s.x, s.y); if (g !== f) { const k = Math.sign(g - f); up[k] = { at: M.stairs.find((q) => q.f === f && q.dir === k), name: k > 0 ? 'Monter' : 'Descendre', red: m.red || up[k]?.red }; } }
+  if (G.train && !dead && !aboard() && (left(G.train.out) < 25 || (!list.length && !G.killer))) { const x = Math.abs(me.x - 12) < Math.abs(me.x - 24) ? 12 : 24; list.push({ at: { x, y: 7.2 }, name: 'Remonter dans le train', red: left(G.train.out) < 25 }); }
   return list.concat(Object.values(up).filter((m) => m.at));
 }
 function openMap(kind) {
@@ -283,18 +306,27 @@ function lobby() {
 // ── Réunion ──
 let picked = null, clock = null, skipBtn = null, okBtn = null;
 function meeting() {
-  const M = $('meeting'), m = G.meeting; M.hidden = G.phase !== 'meeting'; if (M.hidden) { document.body.append($('chatbox')); M.replaceChildren(); return; }
+  const M = $('meeting'), m = G.meeting; M.hidden = G.phase !== 'meeting'; if (M.hidden) { document.body.append($('chatbox')); M.replaceChildren(); M.className = 'screen'; return; }
   const say = $('say').firstElementChild, focused = document.activeElement === say; // garde le clavier pendant qu'on écrit
   document.body.append($('chatbox'));
   const by = P(m.by), body = m.body && P(m.body), can = () => !dead && m.mine === null && !m.votes && left(m.voteIn) <= 0, dots = (n) => el('div', { className: 'dots' }, ...(m.votes || []).filter((v) => v[1] === n).map(([w]) => { const i = el('i'); i.style.background = w < 0 ? '#9fb0c2' : COLORS[P(w)?.color ?? 7][1]; return i; }));
   clock = el('b'); okBtn = el('button', { className: 'main', textContent: 'Confirmer', hidden: true, onclick: () => { sfx.vote(); send({ t: 'vote', n: picked }); picked = null; } }); skipBtn = el('button', { textContent: 'Passer le vote', onclick: () => { if (can()) { picked = 0; mark(); } } });
   const cards = G.players.filter((p) => !p.spec).sort((a, b) => a.dead - b.dead).map((p) => { const c = el('button', { className: 'pc' + (p.dead ? ' dead' : '') + (G.mates.includes(p.n) ? ' mate' : ''), onclick: () => { if (can() && !p.dead) { picked = p.n; mark(); } } }, el('img', { src: portrait(p.color, p.dead), alt: '' }), el('div', {}, el('strong', { textContent: p.name + (p.n === G.you ? ' (toi)' : '') }), el('small', { className: p.voted ? 'voted' : '', textContent: p.dead ? 'Mort' : p.voted && !m.votes ? 'A voté' : p.n === m.by ? 'A lancé la réunion' : '' }), m.votes && dots(p.n))); c.dataset.n = p.n; return c; });
   const mark = () => { cards.forEach((c) => c.classList.toggle('sel', +c.dataset.n === picked)); skipBtn.classList.toggle('main', picked === 0); okBtn.hidden = picked === null; okBtn.textContent = picked === 0 ? 'Confirmer : passer' : 'Voter contre ' + (P(picked)?.name || ''); };
+  if (G.train) return trainVote(M, m, cards, dots, mark, focused && say);
   M.replaceChildren(el('div', { className: 'mbox' }, el('div', { className: 'mleft' }, el('div', { className: 'mhead' }, el('h2', { textContent: body ? `${by?.name} a trouvé le corps de ${body.name}` : `${by?.name} a appelé une réunion d’urgence` }), clock), el('div', { className: 'cards' }, ...cards), el('div', { className: 'mfoot' }, skipBtn, m.votes && dots(0), okBtn)), el('div', { className: 'mchat' }, $('chatbox'))));
   if (focused) say.focus({ preventScroll: true });
   mark(); meetingClock();
 }
-function meetingClock() { const m = G.meeting; if (!m || !clock) return; const d = left(m.voteIn), v = left(m.endIn); clock.textContent = m.votes ? 'Résultat du vote' : d > 0 ? `Discussion : ${Math.ceil(d)} s` : `Vote : ${Math.ceil(v)} s`; skipBtn.disabled = dead || m.mine !== null || !!m.votes || d > 0; }
+/** À bord : un petit panneau sur le côté, pour continuer à se promener en discutant. */
+function trainVote(box, m, cards, dots, mark, say) {
+  const who = (l) => l.map((n) => P(n)?.name).filter(Boolean).join(', '), by = P(m.by), body = m.body && P(m.body), lost = m.lost.filter((n) => n !== m.body);
+  box.className = 'screen ride'; box.replaceChildren(el('div', { className: 'mbox' }, el('div', { className: 'mhead' }, el('h2', { textContent: body ? `${by?.name} a trouvé le corps de ${body.name}` : by ? `${by.name} a tiré l’alarme` : 'En route : ' + region(G.train.next).region }), clock),
+    lost.length ? el('p', { className: 'lost', textContent: (lost.length > 1 ? 'Ils ne sont jamais remontés : ' : 'N’est jamais remonté : ') + who(lost) }) : !body && el('p', { className: 'small', textContent: 'Tout le monde est là. Pour l’instant.' }), m.late.length > 0 && !by && el('p', { className: 'small', textContent: 'Rattrapé au vol : ' + who(m.late) }),
+    el('div', { className: 'cards' }, ...cards), el('div', { className: 'mfoot' }, skipBtn, m.votes && dots(0), okBtn), $('chatbox')));
+  if (say) say.focus({ preventScroll: true }); mark(); meetingClock();
+}
+function meetingClock() { const m = G.meeting; if (!m || !clock) return; if (G.train) $('meeting').classList.toggle('talking', left(m.voteIn) > 0 && !m.votes); const d = left(m.voteIn), v = left(m.endIn); clock.textContent = m.votes ? 'Résultat du vote' : d > 0 ? `Discussion : ${Math.ceil(d)} s` : `Vote : ${Math.ceil(v)} s`; skipBtn.disabled = dead || m.mine !== null || !!m.votes || d > 0; }
 
 // ── Discussion écrite ──
 let ghostChat = false;
@@ -307,7 +339,14 @@ const over = $('over');
 const team = (list) => el('div', { className: 'team' }, ...list.map((p) => el('div', {}, el('img', { src: portrait(p.color), alt: '' }), p.name)));
 function cover(clear, ...kids) { over.className = 'screen' + (clear ? ' clear' : ''); over.replaceChildren(el('div', { className: 'obox' }, ...kids)); over.hidden = false; }
 function reveal() { sfx.reveal(); const k = G.killers; cover(false, G.spec ? el('h2', { textContent: 'Partie en cours' }) : el('h2', { className: G.killer ? 'killer' : 'crew', textContent: G.killer ? 'Assassin' : 'Équipier' }), el('p', { textContent: G.killer ? 'Élimine les équipiers. Sabote les lieux et utilise les passages secrets.' : `Finis tes missions. Il y a ${k} assassin${k > 1 ? 's' : ''} parmi vous.` }), team(G.killer ? G.players.filter((p) => G.mates.includes(p.n)) : G.players)); }
-function ejected() { const e = G.ejected; cover(false, e.n ? el('img', { className: 'fly', src: portrait(e.color), alt: '' }) : null, el('h2', { textContent: e.n ? (e.killer === null ? `${e.name} a été ${M.ejected || (M.id === 'base' ? 'éjecté dans la neige' : 'jeté aux oubliettes')}` : e.killer ? `${e.name} était un assassin` : `${e.name} n’était pas un assassin`) : e.tie ? 'Égalité : personne n’est éjecté' : 'Personne n’est éjecté' }), e.left !== null && el('p', { textContent: `Il reste ${e.left} assassin${e.left > 1 ? 's' : ''}` })); }
+function ejected() { const e = G.ejected; cut = null;
+  if (G.train && e.n) { // la petite vidéo, puis le résultat
+    const c = cut = { at: now(), cue: 0, color: e.color, name: e.name, key: region(G.train.next).leg, n: e.n + G.train.next, crew: G.players.filter((p) => !p.dead && !p.spec && p.n !== e.n).map((p) => p.color) };
+    setTimeout(() => { if (G.phase === 'eject' && cut === c) verdict(e); }, 6300); return;
+  }
+  verdict(e);
+}
+function verdict(e) { cover(!!G.train, G.train ? null :false, e.n ? el('img', { className: 'fly', src: portrait(e.color), alt: '' }) : null, el('h2', { textContent: e.n ? (e.killer === null ? `${e.name} a été ${M.ejected || (M.id === 'base' ? 'éjecté dans la neige' : 'jeté aux oubliettes')}` : e.killer ? `${e.name} était un assassin` : `${e.name} n’était pas un assassin`) : e.tie ? 'Égalité : personne n’est éjecté' : 'Personne n’est éjecté' }), e.left !== null && el('p', { textContent: `Il reste ${e.left} assassin${e.left > 1 ? 's' : ''}` })); if (G.train && e.n) over.classList.add('band'); }
 function ending() { const r = G.result, k = r.roles.filter((x) => x[3]).map(([, name, color]) => ({ name, color })); (r.won ? sfx.done : sfx.reveal)(); cover(true, el('h2', { className: r.winner === 'crew' ? 'crew' : 'killer', textContent: r.won === null ? (r.winner === 'crew' ? 'Les équipiers gagnent' : 'Les assassins gagnent') : r.won ? 'Victoire' : 'Défaite' }), el('p', { textContent: r.why }), el('p', { textContent: k.length > 1 ? 'Les assassins étaient' : 'L’assassin était' }), team(k), G.host === G.you ? el('button', { className: 'main', textContent: 'Retour au salon', onclick: () => send({ t: 'again' }) }) : el('p', { className: 'small', textContent: 'Retour au salon dans quelques secondes' })); }
 function killed(by) { closeModal(); sfx.kill(); const k = P(by); cover(true, el('h2', { className: 'killer', textContent: 'Tu es mort' }), team([k]), el('p', { textContent: `${k.name} t’a tué. Les vivants ne t’entendent plus. Finis tes missions en fantôme.` })); setTimeout(() => { if (G.phase === 'play') over.hidden = true; }, 3500); }
 
@@ -322,6 +361,7 @@ function frame() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const zoom = zoomNow();
   if (!G) { scene(ctx, W, H, zoom, M.home[0] + Math.sin(t / 14) * M.home[2], M.home[1] + Math.cos(t / 11) * M.home[3], { t, ents: [] }); return; }
   movement(dt); if (M.id === 'ganja') Q.update(dt, t, me.x, me.y, questing());
+  if (G.phase === 'eject' && cut) { const u = t - cut.at; while (CUES[cut.cue] && u > CUES[cut.cue][0]) sfx[CUES[cut.cue++][1]](); cutscene(ctx, W, H, u, cut, t); hud(); return; }
   const list = [];
   for (const [n, e] of ents) {
     const p = P(n); if (!p) { ents.delete(n); continue; }

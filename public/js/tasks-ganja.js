@@ -17,7 +17,7 @@ export function ic(c, s, x, y, z = 30, rot = 0) {
   c.save(); c.translate(x, y); c.rotate(rot); c.font = `${z}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(s, 0, z * .05); c.restore();
 }
 const tri = (c, y, h = 4) => [VERT, JAUNE, ROUGE].forEach((k, i) => { c.fillStyle = k; c.fillRect(0, y + i * h, W, h); });
-const BG = {
+export const BG = {
   foret(c, t) { back(c, '#16433b', '#0b1f22'); for (let i = 0; i < 9; i++) { c.fillStyle = '#0a1a1c'; c.fillRect(i * 52 + hash(i) * 20, 0, 12 + hash(i, 2) * 12, 270); } for (let i = 0; i < 14; i++) glow(c, hash(i, 4) * W, 40 + hash(i, 5) * 210 + sin(t + i) * 6, 9, i % 2 ? '#b8ff6b' : '#8fe4ff', .4 + sin(t * 2 + i) * .3); },
   scene(c, t) { back(c, '#4a1f3f', '#1d0f22'); for (let i = 0; i < 4; i++) { c.globalAlpha = .16; poly(c, [[60 + i * 100, 0], [20 + i * 100 + sin(t + i) * 40, 270], [100 + i * 100 + sin(t + i) * 40, 270]], [VERT, JAUNE, ROUGE, '#b65fd6'][i]); } c.globalAlpha = 1; tri(c, 258); },
   classe(c) { back(c, '#2f5a48', '#1d3a2f'); c.strokeStyle = '#ffffff10'; c.lineWidth = 1; for (let i = 0; i < 12; i++) ln(c, [[0, i * 25], [W, i * 25]], '#ffffff0d', 1); rect(c, 0, 256, W, 14, '#8a5c36'); },
@@ -37,7 +37,7 @@ const score = (c, n, g) => { rect(c, 358, 8, 54, 24, '#0008', 8); text(c, `${n}/
 function play(el, o, q, draw, on) { const s = stage(el, o.h, (c, t, dt, m) => { BG[o.bg](c, t); draw(c, t, dt, m); }, on); s.stop.q = q; q.say = s.say; return s.stop; }
 
 // ── Les mécaniques ──
-const E = {
+export const E = {
   /** Attraper ce qui tombe, éviter le reste. */
   tombe: (o) => (el, done) => { done = once(done); const q = { n: 0, L: [], next: 0 };
     return play(el, o, q, (c, t, dt, m) => { q.next -= dt; if (q.next <= 0 && q.n < o.n) { q.next = .55; const bad = Math.random() < .28; q.L.push({ s: bad ? o.bad : o.good[int(o.good.length)], bad, x: rnd(30, 390), y: -20, r: rnd(0, 6) }); } const bx = clamp(m.x, 34, 386);

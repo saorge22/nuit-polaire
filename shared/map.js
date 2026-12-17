@@ -2,6 +2,7 @@
 import { base } from './maps/base.js';
 import { manoir } from './maps/manoir.js';
 import { ganja } from './maps/ganja.js';
+import { legs, RIDE } from './maps/train.js';
 
 export const CAM_R = 5;
 const RAD = .27;
@@ -87,4 +88,6 @@ function makeMap(d) {
   return { ...d, roomIds, stations, vents, stairs, floorOf, cell, roomAt, isSolid, free, slide, sight, ray, path, seat, reach };
 }
 
-export const MAPS = [makeMap(base), makeMap(manoir), makeMap(ganja)];
+/** Le train a plusieurs étapes : une carte par arrêt, plus une pour le trajet. */
+const express = legs.map(makeMap); for (const l of express) Object.assign(l, { legs: express, ride: RIDE });
+export const MAPS = [makeMap(base), makeMap(manoir), makeMap(ganja), express[RIDE]];

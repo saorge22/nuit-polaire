@@ -2,8 +2,8 @@
 import { randomInt } from 'node:crypto';
 import { MAPS, CAM_R } from '../shared/map.js';
 import { OPTIONS, defaults, cleanOption, maxAssassins, COLORS, VISUAL, MIN_TIME, SPEED, VISION, LIGHTS_OUT, KILL_DIST, HEAR, HEAR_FULL,
-  FIRST_KILL_CD, SAB_CD, CRISIS, DOOR_TIME, SAMPLE_WAIT, MIN_PLAYERS, MAX_PLAYERS } from '../shared/rules.js';
-import { botTick, botMeeting } from './bot.js';
+  FIRST_KILL_CD, SAB_CD, CRISIS, DOOR_TIME, SAMPLE_WAIT, STOP_MIN, BOARD, EJECT_SHOW, MIN_PLAYERS, MAX_PLAYERS } from '../shared/rules.js';
+import { botTick, botMeeting, botRide } from './bot.js';
 
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pick = (a, n) => shuffle(a).slice(0, n);
@@ -14,11 +14,13 @@ export class Game {
   /** send(joueur, message) envoie à un joueur connecté. */
   constructor(send) {
     this.send = send; this.t = 0; this.players = []; this.opt = defaults(); this.nextN = 1; this.dirty = true;
-    this.phase = 'lobby'; this.bodies = []; this.doors = {}; this.doorCd = {}; this.sab = null; this.snapAt = 0;
+    this.phase = 'lobby'; this.bodies = []; this.doors = {}; this.doorCd = {}; this.sab = null; this.snapAt = 0; this.stop = -1; this.riding = true;
   }
 
   // ── Joueurs ──
-  get map() { return MAPS[this.opt.map]; }
+  get map() { const m = MAPS[this.opt.map]; return m.legs && !this.riding ? m.legs[this.stop] : m; }
+  /** Carte du train : on s'arrête de région en région, et les réunions ont lieu à bord. */
+  get train() { return !!MAPS[this.opt.map].legs; }
   get humans() { return this.players.filter((p) => !p.bot && p.on); }
   get active() { return this.players.filter((p) => !p.spec && !p.gone); }
   living(role) { return this.active.filter((p) => p.alive && (role === undefined || p.killer === role)); }
@@ -65,8 +67,10 @@ export class Game {
     const ids = (type) => Object.keys(this.map.tasks).filter((k) => this.map.tasks[k].type === type);
     const make = (id) => ({ id, step: 0, wait: 0, steps: this.map.tasks[id].steps(pick) });
     const common = pick(ids('common'), this.opt.common).map(make);
+    const zones = this.train ? [0, 1, 2, 3] : null, T = this.map.tasks, shorts = () => (zones ? zones.flatMap((z) => pick(ids('short').filter((k) => T[k].zone === z), this.opt.short)) : pick(ids('short'), this.opt.short)); // train : des missions à chaque arrêt
+    this.stop = -1; this.riding = true;
     for (const p of all) {
-      p.tasks = [...common.map((t) => ({ ...t })), ...pick(ids('long'), this.opt.long).map(make), ...pick(ids('short'), this.opt.short).map(make)];
+      p.tasks = [...common.map((t) => ({ ...t })), ...pick(ids('long'), this.opt.long).map(make), ...shorts().map(make)];
       p.kill = FIRST_KILL_CD;
     }
     this.bodies = []; this.doors = {}; this.doorCd = {}; this.sab = null; this.sabCd = FIRST_KILL_CD; this.emergencyAt = this.t + 6 + this.opt.emergencyCd;
@@ -101,18 +105,38 @@ export class Game {
   toLobby() {
     this.players = this.players.filter((p) => p.on && !p.gone);
     this.players.forEach((p) => this.reset(p));
-    this.bodies = []; this.result = null; this.gather(); this.go('lobby');
+    this.bodies = []; this.result = null; this.riding = true; this.stop = -1; this.gather(); this.go('lobby');
+  }
+
+  // ── Le train ──
+  /** Arrivée à la gare suivante : chacun garde sa place à bord. */
+  arrive() {
+    this.riding = false; this.stop = (this.stop + 1) % 4; this.arrivedAt = this.t; this.departAt = this.t + this.opt.stop; this.boarding = false;
+    for (const p of this.active) { p.ai = {}; p.moveAt = this.t; if (p.alive && !this.map.aboard(p.x, p.y)) this.sit(p); }
+    this.go('play');
+  }
+  sit(p) { const i = this.active.indexOf(p); [p.x, p.y] = this.map.seat(i, this.active.length); p.tp = (p.tp || 0) + 1; p.moveAt = this.t; }
+  /** Tout le monde remonte : ceux qui sont déjà à bord restent où ils sont. */
+  board() {
+    this.riding = true; this.sab = null; this.late = [];
+    for (const p of this.active) { if (!this.map.aboard(p.x, p.y) || p.vent !== null || !p.alive) { if (p.alive && p.vent === null) this.late.push(p.n); this.sit(p); } p.vent = null; p.hold = p.vis = p.view = p.opened = null; p.ai = {}; p.moveAt = this.t; }
+  }
+  tickStop() {
+    const all = this.living().every((p) => p.vent === null && this.map.aboard(p.x, p.y));
+    if (all && !this.sab && this.t > this.arrivedAt + STOP_MIN) { if (!this.boarding) { this.boarding = true; this.beforeBoard = this.departAt; this.departAt = Math.min(this.departAt, this.t + BOARD); this.dirty = true; } } else if (this.boarding) { this.boarding = false; this.departAt = this.beforeBoard; this.dirty = true; }
+    if (this.t >= this.departAt) this.meet(null, null);
   }
 
   // ── Réunions ──
   meet(p, body) {
+    const lost = this.active.filter((q) => !q.alive && !q.known).map((q) => q.n);
     this.players.forEach((q) => { q.known = q.spec ? false : !q.alive; q.vote = null; });
     this.bodies = []; this.doors = {};
     if (this.sab && this.map.sabotages[this.sab.k].crisis) this.fixed();
-    this.gather();
+    if (this.train) this.board(); else this.gather();
     this.shownBar = this.bar();
     const t = this.t + 4;
-    this.meeting = { by: p.n, body: body ? body.n : null, voteAt: t + this.opt.discussion, endAt: t + this.opt.discussion + this.opt.voting, votes: null };
+    this.meeting = { by: p ? p.n : 0, lost, late: this.train ? this.late : [], body: body ? body.n : null, voteAt: t + this.opt.discussion, endAt: t + this.opt.discussion + this.opt.voting, votes: null };
     this.go('meeting');
     this.living().filter((b) => b.bot).forEach((b) => botMeeting(this, b));
   }
@@ -132,12 +156,13 @@ export class Game {
     if (out) { out.alive = false; out.known = true; }
     this.ejected = { n: out?.n || 0, name: out?.name, color: out?.color, tie: m.tie, killer: this.opt.confirm && out ? out.killer : null, left: this.opt.confirm ? this.living(true).length : null };
     this.meeting = null;
-    this.go('eject', 7);
+    this.go('eject', this.train ? (out ? EJECT_SHOW : 5) : 7);
   }
   resume() {
     if (this.checkWin()) return;
     for (const p of this.players) p.kill = this.opt.killCd;
     this.sabCd = Math.max(this.sabCd, 10); this.emergencyAt = this.t + this.opt.emergencyCd;
+    if (this.train) return this.arrive();
     this.gather();
     this.go('play');
   }
@@ -161,7 +186,7 @@ export class Game {
       case 'mv': return this.move(p, m);
       case 'opt': {
         if (p !== this.host || this.phase !== 'lobby') return;
-        const v = cleanOption(m.k, m.v); if (v !== null && v !== this.opt[m.k]) { this.opt[m.k] = v; this.dirty = true; if (m.k === 'map') this.gather(); } return;
+        const v = cleanOption(m.k, m.v); if (v !== null && v !== this.opt[m.k]) { this.opt[m.k] = v; this.dirty = true; if (m.k === 'map') { this.riding = true; this.stop = -1; this.gather(); } } return;
       }
       case 'color':
         if (this.phase === 'lobby' && COLORS[m.c] && !this.players.some((q) => q.color === m.c)) { p.color = m.c; this.dirty = true; } return;
@@ -244,7 +269,7 @@ export class Game {
     }
   }
   move(p, m) {
-    if (!['play', 'lobby', 'end'].includes(this.phase) || p.vent !== null || m.tp !== (p.tp || 0)) return;
+    if (!(['play', 'lobby', 'end'].includes(this.phase) || (this.train && this.phase === 'meeting')) || p.vent !== null || m.tp !== (p.tp || 0)) return;
     const x = Number(m.x) / 100, y = Number(m.y) / 100;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const dt = Math.min(1, this.t - p.moveAt), ghost = !p.alive, d = Math.hypot(x - p.x, y - p.y);
@@ -286,10 +311,10 @@ export class Game {
   tick(dt) {
     this.t += dt;
     for (const p of [...this.players]) if (!p.on && !p.gone && this.t - p.offAt > 25) this.drop(p); // 25 s pour se reconnecter
-    if (this.phase === 'reveal' && this.t >= this.until) { this.go('play'); }
+    if (this.phase === 'reveal' && this.t >= this.until) { if (this.train) this.arrive(); else this.go('play'); }
     else if (this.phase === 'play') this.tickPlay(dt);
     else if (this.phase === 'meeting') {
-      const m = this.meeting;
+      const m = this.meeting; if (this.train) for (const b of this.living()) if (b.bot) botRide(this, b, dt);
       if (m.votes) { if (this.t >= m.resultAt) this.eject(); }
       else {
         for (const b of this.living()) if (b.bot && b.ai.voteAt && this.t >= b.ai.voteAt) { this.act(b, { t: 'vote', n: b.ai.vote }); if (b.vote !== null) b.ai.voteAt = 0; }
@@ -313,6 +338,7 @@ export class Game {
     }
     if (this.sab?.endAt && this.t >= this.sab.endAt) return this.end('killers', this.map.sabotages[this.sab.k].name + ' : personne n’a réparé à temps');
     for (const p of this.living()) { if (p.bot) botTick(this, p, dt); if (this.phase !== 'play') return; }
+    if (this.train) this.tickStop();
   }
 
   // ── Ce que voit chaque joueur ──
@@ -361,7 +387,8 @@ export class Game {
       bar: this.phase === 'lobby' || this.opt.bar === 2 ? null : this.opt.bar === 1 ? this.shownBar : this.bar(),
       doors: Object.keys(this.doors), sab: this.sab && { k: this.sab.k, left: this.sab.endAt ? left(this.sab.endAt) : 0, done: this.sab.done, code: this.sab.code, sw: this.sab.sw },
     };
-    if (m) o.meeting = { by: m.by, body: m.body, voteIn: left(m.voteAt), endIn: left(m.endAt), votes: m.votes, out: m.out, mine: p.vote };
+    if (this.train) o.train = { riding: this.riding, stop: this.stop, next: (this.stop + 1) % 4, out: this.riding || this.phase !== 'play' ? 0 : left(this.departAt), boarding: !!this.boarding };
+    if (m) o.meeting = { lost: m.lost, late: m.late, by: m.by, body: m.body, voteIn: left(m.voteAt), endIn: left(m.endAt), votes: m.votes, out: m.out, mine: p.vote };
     if (this.phase === 'eject') o.ejected = this.ejected;
     if (this.phase === 'end') o.result = { ...this.result, won: p.spec ? null : (this.result.winner === 'killers') === p.killer };
     if (this.phase === 'reveal') o.killers = Math.max(1, this.living(true).length);

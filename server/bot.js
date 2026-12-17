@@ -5,6 +5,11 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Une place libre au hasard dans le train. */
+function berth(g) { for (let i = 0; i < 40; i++) { const x = 3 + Math.floor(Math.random() * 25) + .5, y = 3 + Math.floor(Math.random() * 4) + .5; if (g.map.free(x, y)) return [x, y]; } return g.map.seat(0, 1); }
+const here = (g, t) => !!g.map.stations[t.steps[t.step][0]]; // mission faisable à cet arrêt
+/** Pendant le trajet, les bots se promènent dans les wagons. */
+export function botRide(g, p, dt) { const ai = p.ai; if (ai.way?.length) return walk(g, p, ai.way, dt); if (g.t < (ai.restUntil ?? 0)) return; ai.restUntil = g.t + rnd(1, 7); ai.way = g.map.path(p.x, p.y, ...berth(g)) || []; }
 function goTo(g, p, st, then) { p.ai.goal = { st, then, at: 0, path: g.map.path(p.x, p.y, g.map.stations[st].x, g.map.stations[st].y, g.doors) }; }
 
 export function botTick(g, p, dt) {
@@ -50,10 +55,18 @@ export function botTick(g, p, dt) {
     if (!p.killer && Math.random() < (g.map.sabotages[g.sab.k].crisis ? .95 : .5)) { ai.goal = null; p.opened = p.vis = null; goTo(g, p, g.map.sabotages[g.sab.k].st[p.n % g.map.sabotages[g.sab.k].st.length], 'fix'); }
   }
 
+  // Train : remonter à temps, ou dès qu'il n'y a plus rien à faire ici
+  if (g.train && !g.sab) {
+    const idle = !p.tasks.some((t) => t.step < t.steps.length && here(g, t)), soon = g.departAt - g.t < 20 + (p.n % 6);
+    if (soon || (idle && g.t > g.arrivedAt + (p.killer ? 55 : 12))) {
+      if (!ai.home) { ai.home = true; ai.goal = null; p.opened = p.vis = null; ai.way = g.map.path(p.x, p.y, ...berth(g), g.doors); }
+      if (ai.way?.length) return walk(g, p, ai.way, dt); if (!g.map.aboard(p.x, p.y)) ai.way = g.map.path(p.x, p.y, ...berth(g), g.doors); return;
+    }
+  }
   const goal = ai.goal;
   if (!goal) {
-    const i = p.tasks.findIndex((t) => t.step < t.steps.length && t.wait <= g.t);
-    if (p.killer) goTo(g, p, any(p.tasks.flatMap((t) => t.steps))?.[0] || any(Object.keys(g.map.stations).filter((s) => g.map.stations[s].side !== 'b')), 'fake');
+    const i = p.tasks.findIndex((t) => t.step < t.steps.length && t.wait <= g.t && here(g, t));
+    if (p.killer) goTo(g, p, any(p.tasks.flatMap((t) => t.steps).filter((s) => g.map.stations[s[0]]))?.[0] || any(Object.keys(g.map.stations).filter((s) => g.map.stations[s].side !== 'b')), 'fake');
     else if (i >= 0) { goTo(g, p, p.tasks[i].steps[p.tasks[i].step][0], 'task'); ai.goal.i = i; }
     else goTo(g, p, any(Object.keys(g.map.stations).filter((s) => g.map.stations[s].side !== 'b')), 'fake');
     return;
